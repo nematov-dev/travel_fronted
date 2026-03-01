@@ -1,150 +1,183 @@
 "use client"
 
-import React from "react"
-
-import { useState } from "react"
-import Link from "next/link"
-import { useLocale } from "@/lib/locale-context"
+import React, { useState } from "react"
+import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
-import { MapPin, Eye, EyeOff, Mail, Lock, UserIcon } from "lucide-react"
+import { Card, CardContent, CardHeader, CardFooter } from "@/components/ui/card"
+import { Mail } from "lucide-react"
+import Link from "next/link"
+
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1"
 
 export default function RegisterPage() {
-  const { t } = useLocale()
-  const [showPassword, setShowPassword] = useState(false)
-  const [formData, setFormData] = useState({
-    name: "",
-    email: "",
-    password: "",
-    confirmPassword: "",
-  })
+  const router = useRouter()
+  const [step, setStep] = useState<"register" | "verify">("register")
+  const [email, setEmail] = useState("")
+  const [otp, setOtp] = useState("")
+  const [serverOtp, setServerOtp] = useState<string | null>(null)
+  const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [info, setInfo] = useState<string | null>(null)
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setError(null)
+    setInfo(null)
+
+    if (!email) {
+      setError("Email is required.")
+      return
+    }
+
+    setIsLoading(true)
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/users/email/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email }),
+      })
+
+      const data = await res.json().catch(() => ({}))
+
+      if (!res.ok) {
+        const message = data.detail || "Registration failed"
+        throw new Error(message)
+      }
+
+      setServerOtp(data.otp ?? null)
+      setInfo("Registration successful. Please enter the OTP sent to your email.")
+      setStep("verify")
+    } catch (err: unknown) {
+      if (err instanceof Error) setError(err.message)
+      else setError("Unexpected error")
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleVerifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    setIsLoading(true)
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/verify-otp/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email, otp }),
+      })
+
+      const data = await res.json().catch(() => ({}))
+
+      if (!res.ok) {
+        const message = data.detail || "OTP verification failed"
+        throw new Error(message)
+      }
+
+      if (typeof window !== "undefined" && data.token) {
+        localStorage.setItem("authToken", data.token)
+      }
+
+      router.push("/profile")
+    } catch (err: unknown) {
+      if (err instanceof Error) setError(err.message)
+      else setError("Unexpected error")
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-4 py-20">
       <div className="w-full max-w-md">
-        {/* Logo */}
-        <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary">
-            <MapPin className="h-7 w-7 text-primary-foreground" />
-          </div>
-          <h1 className="text-3xl font-bold text-foreground">
-            Join UzTravel
-          </h1>
-          <p className="mt-2 text-muted-foreground">
-            Create your account and start exploring Uzbekistan
-          </p>
-        </div>
+        <Card className="shadow-xl">
+          {step === "register" ? (
+            <form onSubmit={handleRegisterSubmit}>
+              <CardHeader className="pb-4">
+                <h2 className="text-center text-lg font-semibold">Register</h2>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                {error && <p className="text-sm text-red-500">{error}</p>}
+                {info && <p className="text-sm text-emerald-600">{info}</p>}
 
-        <Card className="border-border shadow-xl">
-          <form onSubmit={handleSubmit}>
-            <CardHeader className="pb-4">
-              <h2 className="text-center text-lg font-semibold text-card-foreground">
-                {t("auth.register")}
-              </h2>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="name" className="text-foreground">{t("auth.name")}</Label>
-                <div className="relative">
-                  <UserIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="name"
-                    placeholder="Your full name"
-                    value={formData.name}
-                    onChange={(e) =>
-                      setFormData({ ...formData, name: e.target.value })
-                    }
-                    className="pl-10"
-                  />
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="email">Email</Label>
+                  <div className="relative">
+                    <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      id="email"
+                      type="email"
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="pl-10"
+                      required
+                    />
+                  </div>
                 </div>
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="email" className="text-foreground">{t("auth.email")}</Label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="email"
-                    type="email"
-                    placeholder="you@example.com"
-                    value={formData.email}
-                    onChange={(e) =>
-                      setFormData({ ...formData, email: e.target.value })
-                    }
-                    className="pl-10"
-                  />
-                </div>
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="password" className="text-foreground">{t("auth.password")}</Label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    placeholder="Create a password"
-                    value={formData.password}
-                    onChange={(e) =>
-                      setFormData({ ...formData, password: e.target.value })
-                    }
-                    className="pl-10 pr-10"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    aria-label={showPassword ? "Hide password" : "Show password"}
+
+                <Button
+                  type="submit"
+                  className="w-full bg-primary text-white"
+                  disabled={isLoading}
+                >
+                  {isLoading ? "Loading..." : "Register"}
+                </Button>
+              </CardContent>
+              <CardFooter className="flex justify-center border-t border-border pt-4">
+                <p className="text-sm text-muted-foreground">
+                  Already have an account?{" "}
+                  <Link
+                    href="/login"
+                    className="font-medium text-primary hover:underline"
                   >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="confirmPassword" className="text-foreground">
-                  {t("auth.confirmPwd")}
-                </Label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    Login
+                  </Link>
+                </p>
+              </CardFooter>
+            </form>
+          ) : (
+            <form onSubmit={handleVerifySubmit}>
+              <CardHeader className="pb-4">
+                <h2 className="text-center text-lg font-semibold">
+                  Verify your email
+                </h2>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                {error && <p className="text-sm text-red-500">{error}</p>}
+                {serverOtp && (
+                  <p className="text-xs text-muted-foreground">
+                    Dev mode OTP: <span className="font-mono">{serverOtp}</span>
+                  </p>
+                )}
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="otp">OTP</Label>
                   <Input
-                    id="confirmPassword"
-                    type={showPassword ? "text" : "password"}
-                    placeholder="Confirm your password"
-                    value={formData.confirmPassword}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        confirmPassword: e.target.value,
-                      })
-                    }
-                    className="pl-10"
+                    id="otp"
+                    placeholder="123456"
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value)}
+                    maxLength={6}
+                    required
                   />
                 </div>
-              </div>
-              <Button
-                type="submit"
-                className="w-full bg-primary text-primary-foreground hover:bg-primary/90"
-              >
-                {t("auth.register")}
-              </Button>
-            </CardContent>
-            <CardFooter className="flex justify-center border-t border-border pt-4">
-              <p className="text-sm text-muted-foreground">
-                {t("auth.hasAccount")}{" "}
-                <Link href="/login" className="font-medium text-primary hover:underline">
-                  {t("auth.login")}
-                </Link>
-              </p>
-            </CardFooter>
-          </form>
+                <Button
+                  type="submit"
+                  className="w-full bg-primary text-white"
+                  disabled={isLoading}
+                >
+                  {isLoading ? "Verifying..." : "Verify & Continue"}
+                </Button>
+              </CardContent>
+            </form>
+          )}
         </Card>
       </div>
     </main>
